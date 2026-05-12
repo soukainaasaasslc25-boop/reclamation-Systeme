@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Login — ReclamPro</title>
+  <meta name="description" content="Sign in to ReclamPro — Student Requests & Complaints Management System" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="stylesheet" href="assets/css/style.css" />
+  <style>
+    /* ── Page Layout ─────────────────────────────────────── */
+    body { display: flex; min-height: 100vh; overflow: hidden; }
+
+    /* ── Left Panel — Branding ───────────────────────────── */
+    .login-brand {
+      flex: 1;
+      position: relative;
+      display: flex; flex-direction: column;
+      justify-content: center; align-items: flex-start;
+      padding: 64px;
+      overflow: hidden;
+    }
+    .login-brand::before {
+      content: '';
+      position: absolute; inset: 0;
+      background:
+        radial-gradient(ellipse 80% 60% at 20% 50%, rgba(37,99,235,.25) 0%, transparent 70%),
+        radial-gradient(ellipse 50% 40% at 80% 80%, rgba(139,92,246,.15) 0%, transparent 60%),
+        linear-gradient(135deg, #0d1117 0%, #111827 100%);
+    }
+    .login-brand::after {
+      content: '';
+      position: absolute; inset: 0;
+      background-image:
+        radial-gradient(circle at 1px 1px, rgba(255,255,255,.04) 1px, transparent 0);
+      background-size: 32px 32px;
+    }
+    .brand-content { position: relative; z-index: 1; max-width: 460px; }
+    .brand-logo {
+      display: flex; align-items: center; gap: 12px;
+      margin-bottom: 48px;
+    }
+    .brand-logo-icon {
+      width: 44px; height: 44px;
+      background: linear-gradient(135deg, var(--blue-primary), #7c3aed);
+      border-radius: var(--radius-md);
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: var(--glow-blue);
+      font-size: 22px;
+    }
+    .brand-logo-text { font-size: 1.3rem; font-weight: 700; color: var(--text-primary); }
+    .brand-logo-text span { color: var(--blue-light); }
+
+    .brand-tagline {
+      font-size: 2.4rem; font-weight: 800; line-height: 1.2;
+      margin-bottom: 20px;
+      background: linear-gradient(135deg, #e6edf3 0%, var(--blue-light) 100%);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .brand-sub {
+      font-size: 1rem; color: var(--text-secondary); line-height: 1.7; margin-bottom: 40px;
+    }
+    .brand-features { display: flex; flex-direction: column; gap: 14px; }
+    .brand-feature {
+      display: flex; align-items: center; gap: 12px;
+      font-size: .9rem; color: var(--text-secondary);
+    }
+    .brand-feature-icon {
+      width: 32px; height: 32px; border-radius: 8px;
+      background: var(--blue-soft); border: 1px solid rgba(37,99,235,.3);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 15px; flex-shrink: 0;
+    }
+
+    /* Floating decorative cards */
+    .deco-cards {
+      position: absolute; right: -20px; bottom: 40px;
+      display: flex; flex-direction: column; gap: 12px;
+      transform: rotate(-8deg);
+      z-index: 1;
+      opacity: .5;
+    }
+    .deco-card {
+      width: 200px; padding: 12px 16px;
+      background: rgba(22,27,34,.9); border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      font-size: .78rem; color: var(--text-secondary);
+    }
+    .deco-card-title { font-weight: 600; color: var(--text-primary); margin-bottom: 4px; font-size: .82rem; }
+    .deco-card-badge {
+      display: inline-block; padding: 2px 8px; border-radius: 99px;
+      font-size: .68rem; font-weight: 600;
+    }
+
+    /* ── Right Panel — Form ──────────────────────────────── */
+    .login-form-panel {
+      width: 480px; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      padding: 40px 48px;
+      background: var(--bg-card);
+      border-left: 1px solid var(--border);
+      position: relative; overflow-y: auto;
+    }
+    .login-form-wrap { width: 100%; max-width: 360px; }
+
+    .login-title  { font-size: 1.6rem; font-weight: 700; margin-bottom: 6px; }
+    .login-sub    { font-size: .9rem; color: var(--text-secondary); margin-bottom: 32px; }
+
+    /* Role toggle */
+    .role-toggle {
+      display: flex; background: rgba(255,255,255,.04);
+      border: 1px solid var(--border); border-radius: var(--radius-md);
+      padding: 4px; gap: 4px; margin-bottom: 28px;
+    }
+    .role-btn {
+      flex: 1; padding: 9px; border: none; border-radius: 8px;
+      font-family: inherit; font-size: .87rem; font-weight: 600;
+      cursor: pointer; transition: all .2s; color: var(--text-secondary);
+      background: transparent;
+    }
+    .role-btn.active {
+      background: var(--blue-primary); color: #fff;
+      box-shadow: var(--glow-sm);
+    }
+
+    .login-form { display: flex; flex-direction: column; gap: 18px; }
+
+    /* Password field wrapper */
+    .password-wrap { position: relative; }
+    .password-wrap .form-control { padding-right: 44px; }
+    .pwd-toggle {
+      position: absolute; right: 12px; top: 50%; transform: translateY(-50%);
+      background: none; border: none; cursor: pointer; color: var(--text-muted);
+      font-size: 18px; display: flex; padding: 4px;
+      transition: color .2s;
+    }
+    .pwd-toggle:hover { color: var(--text-primary); }
+
+    .login-meta {
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: .83rem;
+    }
+    .login-meta label { display: flex; align-items: center; gap: 6px; cursor: pointer; color: var(--text-secondary); }
+    .login-meta a { color: var(--blue-light); }
+
+    .btn-login {
+      padding: 13px; font-size: 1rem; border-radius: var(--radius-md);
+      background: linear-gradient(135deg, var(--blue-primary), #1d4ed8);
+      color: #fff; font-weight: 700; border: none; cursor: pointer;
+      width: 100%; display: flex; align-items: center; justify-content: center; gap: 10px;
+      transition: all .25s; box-shadow: var(--glow-sm);
+    }
+    .btn-login:hover:not(:disabled) {
+      transform: translateY(-2px); box-shadow: var(--glow-blue);
+      background: linear-gradient(135deg, #1d4ed8, #1e40af);
+    }
+    .btn-login:disabled { opacity: .7; cursor: not-allowed; transform: none; }
+
+    .login-footer { margin-top: 32px; text-align: center; font-size: .83rem; color: var(--text-muted); }
+
+    /* ── Responsive ─────────────────────────────────────── */
+    @media (max-width: 900px) {
+      .login-brand { display: none; }
+      .login-form-panel { width: 100%; border-left: none; }
+    }
+    @media (max-width: 480px) {
+      .login-form-panel { padding: 32px 24px; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ══ LEFT: Branding ══════════════════════════════════════ -->
+  <div class="login-brand">
+    <div class="brand-content">
+
+      <div class="brand-logo">
+        <div class="brand-logo-icon">🎓</div>
+        <div class="brand-logo-text">Reclam<span>Pro</span></div>
+      </div>
+
+      <h1 class="brand-tagline">Manage Student<br/>Requests & Complaints</h1>
+      <p class="brand-sub">
+        A centralized platform for students to submit requests and complaints,<br/>
+        track their status in real-time, and communicate with administration.
+      </p>
+
+      <div class="brand-features">
+        <div class="brand-feature">
+          <div class="brand-feature-icon">📝</div>
+          <span>Submit requests and complaints in seconds</span>
+        </div>
+        <div class="brand-feature">
+          <div class="brand-feature-icon">📊</div>
+          <span>Track ticket status with real-time updates</span>
+        </div>
+        <div class="brand-feature">
+          <div class="brand-feature-icon">💬</div>
+          <span>Direct communication with administration</span>
+        </div>
+        <div class="brand-feature">
+          <div class="brand-feature-icon">🔒</div>
+          <span>Secure, role-based access control</span>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Decorative ticket cards -->
+    <div class="deco-cards">
+      <div class="deco-card">
+        <div class="deco-card-title">TKT-2025-000042</div>
+        <div style="margin-bottom:6px">Transcript Request</div>
+        <span class="deco-card-badge badge badge-completed">Completed</span>
+      </div>
+      <div class="deco-card">
+        <div class="deco-card-title">TKT-2025-000043</div>
+        <div style="margin-bottom:6px">Lab Access Request</div>
+        <span class="deco-card-badge badge badge-in_progress">In Progress</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ RIGHT: Login Form ════════════════════════════════════ -->
+  <div class="login-form-panel">
+    <div class="login-form-wrap">
+
+      <!-- Mobile logo -->
+      <div class="brand-logo" style="display:none" id="mobileLogo">
+        <div class="brand-logo-icon">🎓</div>
+        <div class="brand-logo-text">Reclam<span>Pro</span></div>
+      </div>
+
+      <h2 class="login-title">Welcome back</h2>
+      <p class="login-sub">Sign in to your account to continue</p>
+
+      <!-- Role selector -->
+      <div class="role-toggle" role="tablist" aria-label="Select role">
+        <button class="role-btn active" id="roleStudent" data-role="student"
+                role="tab" aria-selected="true" onclick="setRole('student')">
+          🎓 Student
+        </button>
+        <button class="role-btn" id="roleAdmin" data-role="admin"
+                role="tab" aria-selected="false" onclick="setRole('admin')">
+          ⚙️ Admin
+        </button>
+      </div>
+
+      <!-- Alert area -->
+      <div id="alertBox" class="alert alert-error hidden" role="alert">
+        <span id="alertIcon">⚠️</span>
+        <span id="alertMsg"></span>
+      </div>
+
+      <!-- Login form -->
+      <form class="login-form" id="loginForm" novalidate>
+
+        <div class="form-group">
+          <label class="form-label" for="email">Email address</label>
+          <input
+            class="form-control" type="email" id="email" name="email"
+            placeholder="you@university.ma" required autocomplete="email"
+            aria-describedby="emailError"
+          />
+          <span class="form-error hidden" id="emailError">Please enter a valid email.</span>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="password">Password</label>
+          <div class="password-wrap">
+            <input
+              class="form-control" type="password" id="password" name="password"
+              placeholder="••••••••" required autocomplete="current-password"
+              aria-describedby="passwordError"
+            />
+            <button type="button" class="pwd-toggle" id="pwdToggle"
+                    aria-label="Toggle password visibility" onclick="togglePassword()">
+              👁️
+            </button>
+          </div>
+          <span class="form-error hidden" id="passwordError">Password is required.</span>
+        </div>
+
+        <div class="login-meta">
+          <label>
+            <input type="checkbox" id="rememberMe" />
+            Remember me
+          </label>
+          <a href="#" id="forgotLink">Forgot password?</a>
+        </div>
+
+        <button type="submit" class="btn-login" id="loginBtn">
+          <span id="loginBtnText">Sign In</span>
+          <span id="loginSpinner" class="spinner hidden"></span>
+        </button>
+
+      </form>
+
+      <div class="login-footer">
+        <p>Having trouble? Contact <a href="mailto:support@university.ma">support@university.ma</a></p>
+        <p class="mt-2" style="font-size:.78rem">© 2025 ReclamPro · All rights reserved</p>
+      </div>
+
+    </div>
+  </div>
+
+  <script>
+    // ── State ─────────────────────────────────────────────
+    let currentRole = 'student';
+
+    // Show mobile logo on small screens
+    if (window.innerWidth <= 900) {
+      document.getElementById('mobileLogo').style.display = 'flex';
+    }
+
+    // ── Role Toggle ───────────────────────────────────────
+    function setRole(role) {
+      currentRole = role;
+      document.querySelectorAll('.role-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.role === role);
+        btn.setAttribute('aria-selected', btn.dataset.role === role);
+      });
+      hideAlert();
+    }
+
+    // ── Password Toggle ───────────────────────────────────
+    function togglePassword() {
+      const input = document.getElementById('password');
+      const btn   = document.getElementById('pwdToggle');
+      if (input.type === 'password') {
+        input.type = 'text'; btn.textContent = '🙈';
+      } else {
+        input.type = 'password'; btn.textContent = '👁️';
+      }
+    }
+
+    // ── Alert Helpers ─────────────────────────────────────
+    function showAlert(msg, type = 'error') {
+      const box  = document.getElementById('alertBox');
+      const icon = document.getElementById('alertIcon');
+      const text = document.getElementById('alertMsg');
+      box.className  = `alert alert-${type}`;
+      icon.textContent = type === 'error' ? '⚠️' : '✅';
+      text.textContent = msg;
+      box.classList.remove('hidden');
+      box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+    function hideAlert() {
+      document.getElementById('alertBox').classList.add('hidden');
+    }
+
+    // ── Form Validation ───────────────────────────────────
+    function validateForm(email, password) {
+      let valid = true;
+      const emailErr = document.getElementById('emailError');
+      const pwdErr   = document.getElementById('passwordError');
+      const emailIn  = document.getElementById('email');
+      const pwdIn    = document.getElementById('password');
+
+      // Reset
+      [emailErr, pwdErr].forEach(el => el.classList.add('hidden'));
+      [emailIn, pwdIn].forEach(el => el.classList.remove('is-invalid'));
+
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        emailErr.classList.remove('hidden'); emailIn.classList.add('is-invalid'); valid = false;
+      }
+      if (!password || password.length < 6) {
+        pwdErr.classList.remove('hidden'); pwdIn.classList.add('is-invalid'); valid = false;
+      }
+      return valid;
+    }
+
+    // ── Submit ────────────────────────────────────────────
+    document.getElementById('loginForm').addEventListener('submit', async function(e) {
+      e.preventDefault();
+      hideAlert();
+
+      const email    = document.getElementById('email').value.trim();
+      const password = document.getElementById('password').value;
+
+      if (!validateForm(email, password)) return;
+
+      // Loading state
+      const btn    = document.getElementById('loginBtn');
+      const txt    = document.getElementById('loginBtnText');
+      const spin   = document.getElementById('loginSpinner');
+      btn.disabled = true;
+      txt.textContent = 'Signing in…';
+      spin.classList.remove('hidden');
+
+      try {
+        const res  = await fetch('../backend/auth/login.php', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ email, password }),
+        });
+        const data = await res.json();
+
+        if (data.success) {
+          showAlert('Login successful! Redirecting…', 'success');
+          // Redirect based on role
+          setTimeout(() => {
+            if (data.data.role === 'admin') {
+              window.location.href = 'admin/dashboard.html';
+            } else {
+              window.location.href = 'dashboard.html';
+            }
+          }, 800);
+        } else {
+          showAlert(data.message || 'Invalid email or password.');
+          btn.disabled = false;
+          txt.textContent = 'Sign In';
+          spin.classList.add('hidden');
+        }
+      } catch (err) {
+        showAlert('Connection error. Please check your server is running.');
+        btn.disabled = false;
+        txt.textContent = 'Sign In';
+        spin.classList.add('hidden');
+      }
+    });
+
+    // ── Redirect if already logged in ────────────────────
+    (async () => {
+      try {
+        const res  = await fetch('../backend/auth/me.php', { credentials: 'include' });
+        const data = await res.json();
+        if (data.success && data.data) {
+          window.location.href = data.data.role === 'admin' ? 'admin/dashboard.html' : 'dashboard.html';
+        }
+      } catch { /* not logged in, stay on page */ }
+    })();
+  </script>
+
+</body>
+</html>

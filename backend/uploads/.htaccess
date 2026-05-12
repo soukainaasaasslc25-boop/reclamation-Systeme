@@ -1,0 +1,8 @@
+# Block direct execution of any script inside uploads/
+<FilesMatch "\.(php|php3|php4|php5|phtml|pl|py|jsp|asp|sh|cgi)$">
+    Order Deny,Allow
+    Deny from all
+</FilesMatch>
+
+# Allow only safe file types to be served
+Options -Indexes
