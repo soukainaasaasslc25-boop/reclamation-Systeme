@@ -404,7 +404,7 @@
             if (data.data.role === 'admin') {
               window.location.href = 'admin/dashboard.html';
             } else {
-              window.location.href = 'dashboard.html';
+              window.location.href = 'my-tickets.html';
             }
           }, 800);
         } else {
@@ -427,7 +427,7 @@
         const res  = await fetch('../backend/auth/me.php', { credentials: 'include' });
         const data = await res.json();
         if (data.success && data.data) {
-          window.location.href = data.data.role === 'admin' ? 'admin/dashboard.html' : 'dashboard.html';
+          window.location.href = data.data.role === 'admin' ? 'admin/dashboard.html' : 'my-tickets.html';
         }
       } catch { /* not logged in, stay on page */ }
     })();

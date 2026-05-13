@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>My tickets — ReclamPro</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="stylesheet" href="assets/css/style.css" />
+  <link rel="stylesheet" href="assets/css/student-tickets.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="student-sidebar">
+      <div class="brand">Reclam<span>Pro</span></div>
+      <a class="nav-link active" href="my-tickets.html">📋 My tickets</a>
+      <a class="nav-link" href="create-ticket.html">➕ New ticket</a>
+      <div style="flex:1"></div>
+      <button type="button" class="nav-link" style="width:100%;border:none;cursor:pointer" id="btnLogout">🚪 Log out</button>
+    </aside>
+
+    <main class="student-main">
+      <div class="student-main-inner animate-in">
+        <h1 class="page-title">My tickets</h1>
+        <p class="page-sub">Track requests and complaints in one place.</p>
+
+        <div id="alertBox" class="alert alert-error hidden" role="alert"></div>
+
+        <div class="toolbar glass card-pad">
+          <input type="search" class="form-control" id="search" placeholder="Search subject or reference…" style="max-width:260px;flex:1;min-width:160px" />
+          <select class="form-control" id="filterType" aria-label="Type">
+            <option value="">All types</option>
+            <option value="request">Request</option>
+            <option value="complaint">Complaint</option>
+          </select>
+          <select class="form-control" id="filterStatus" aria-label="Status">
+            <option value="">All statuses</option>
+            <option value="draft">Draft</option>
+            <option value="new">New</option>
+            <option value="opened">Opened</option>
+            <option value="in_progress">In progress</option>
+            <option value="completed">Completed</option>
+            <option value="rejected">Rejected</option>
+          </select>
+          <a class="btn btn-primary btn-sm" href="create-ticket.html">New ticket</a>
+        </div>
+
+        <div class="glass card-pad">
+          <div id="loading" class="text-muted text-sm">Loading…</div>
+          <div id="empty" class="empty-state hidden">
+            <strong>No tickets yet</strong>
+            <span>Create a request or complaint to get started.</span>
+            <div class="mt-4">
+              <a class="btn btn-primary" href="create-ticket.html">Create ticket</a>
+            </div>
+          </div>
+
+          <div id="tableWrap" class="ticket-table-wrap hidden">
+            <table class="ticket-table">
+              <thead>
+                <tr>
+                  <th>Reference</th>
+                  <th>Title</th>
+                  <th>Category</th>
+                  <th>Status</th>
+                  <th>Updated</th>
+                </tr>
+              </thead>
+              <tbody id="tbody"></tbody>
+            </table>
+          </div>
+
+          <div id="cards" class="ticket-cards"></div>
+
+          <div class="mt-4 text-center hidden" id="pager">
+            <button type="button" class="btn btn-outline btn-sm" id="prevPage">Previous</button>
+            <span class="text-muted text-sm" style="margin:0 12px" id="pageInfo"></span>
+            <button type="button" class="btn btn-outline btn-sm" id="nextPage">Next</button>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="assets/js/student-tickets.js"></script>
+  <script>
+    const { API, requireStudent, fetchJson, badgeClass, formatDate } = window.StudentTickets;
+
+    let page = 1;
+    let lastPage = 1;
+    let searchTimer = null;
+
+    function showAlert(msg, kind) {
+      const el = document.getElementById('alertBox');
+      el.textContent = msg;
+      el.className = 'alert ' + (kind === 'success' ? 'alert-success' : 'alert-error');
+      el.classList.remove('hidden');
+    }
+    function hideAlert() {
+      document.getElementById('alertBox').classList.add('hidden');
+    }
+
+    function goDetails(id) {
+      window.location.href = 'ticket-details.html?id=' + encodeURIComponent(id);
+    }
+
+    function renderRows(items) {
+      const tbody = document.getElementById('tbody');
+      const cards = document.getElementById('cards');
+      tbody.innerHTML = '';
+      cards.innerHTML = '';
+
+      items.forEach((t) => {
+        const tr = document.createElement('tr');
+        tr.onclick = () => goDetails(t.id);
+        tr.innerHTML = `
+          <td><span class="text-sm" style="font-family:ui-monospace,monospace;color:var(--blue-light)">${escapeHtml(t.reference)}</span></td>
+          <td>${escapeHtml(t.subject)}</td>
+          <td>${escapeHtml(t.category || '—')}</td>
+          <td><span class="${badgeClass(t.status)}">${escapeHtml(String(t.status).replace(/_/g, ' '))}</span></td>
+          <td class="text-muted text-sm">${formatDate(t.created_at)}</td>
+        `;
+        tbody.appendChild(tr);
+
+        const card = document.createElement('article');
+        card.className = 'glass ticket-card';
+        card.onclick = () => goDetails(t.id);
+        card.innerHTML = `
+          <div class="ref">${escapeHtml(t.reference)}</div>
+          <div class="subj">${escapeHtml(t.subject)}</div>
+          <div class="meta">
+            <span>${escapeHtml(t.category || '—')}</span>
+            <span class="${badgeClass(t.status)}">${escapeHtml(String(t.status).replace(/_/g, ' '))}</span>
+            <span>${formatDate(t.created_at)}</span>
+          </div>
+        `;
+        cards.appendChild(card);
+      });
+    }
+
+    function escapeHtml(s) {
+      return String(s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    async function loadList() {
+      hideAlert();
+      document.getElementById('loading').classList.remove('hidden');
+      document.getElementById('empty').classList.add('hidden');
+      document.getElementById('tableWrap').classList.add('hidden');
+      document.getElementById('pager').classList.add('hidden');
+
+      const type = document.getElementById('filterType').value;
+      const status = document.getElementById('filterStatus').value;
+      const search = document.getElementById('search').value.trim();
+
+      const q = new URLSearchParams({ page: String(page), per_page: '12' });
+      if (type) q.set('type', type);
+      if (status) q.set('status', status);
+      if (search) q.set('search', search);
+
+      try {
+        const data = await fetchJson(`${API}/tickets/get_tickets.php?${q}`, { method: 'GET' });
+        const result = data.data || { items: [], last_page: 1 };
+        lastPage = Math.max(1, result.last_page || 1);
+        document.getElementById('loading').classList.add('hidden');
+
+        if (!result.items || result.items.length === 0) {
+          document.getElementById('empty').classList.remove('hidden');
+          return;
+        }
+        document.getElementById('tableWrap').classList.remove('hidden');
+        document.getElementById('pager').classList.remove('hidden');
+        document.getElementById('pageInfo').textContent = `Page ${result.current_page} of ${lastPage}`;
+        document.getElementById('prevPage').disabled = result.current_page <= 1;
+        document.getElementById('nextPage').disabled = result.current_page >= lastPage;
+        renderRows(result.items);
+      } catch (e) {
+        document.getElementById('loading').classList.add('hidden');
+        showAlert(e.message || 'Failed to load tickets.');
+      }
+    }
+
+    document.getElementById('filterType').addEventListener('change', () => { page = 1; loadList(); });
+    document.getElementById('filterStatus').addEventListener('change', () => { page = 1; loadList(); });
+    document.getElementById('search').addEventListener('input', () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => { page = 1; loadList(); }, 350);
+    });
+    document.getElementById('prevPage').addEventListener('click', () => { if (page > 1) { page--; loadList(); } });
+    document.getElementById('nextPage').addEventListener('click', () => { if (page < lastPage) { page++; loadList(); } });
+
+    document.getElementById('btnLogout').addEventListener('click', async () => {
+      try {
+        await fetch(`${API}/auth/logout.php`, { method: 'POST', credentials: 'include' });
+      } catch (_) { /* ignore */ }
+      window.location.href = 'index.html';
+    });
+
+    (async () => {
+      const u = await requireStudent();
+      if (!u) return;
+      await loadList();
+    })();
+  </script>
+</body>
+</html>

@@ -82,12 +82,26 @@ function require_input(array $fields): array {
 }
 
 // ── Ticket Reference Generator ─────────────────────────────
+// Uses ticket_reference_sequence + LAST_INSERT_ID for concurrency-safe monotonic refs.
 
-function generate_ticket_reference(): string {
-    $year = date('Y');
-    $stmt = db()->query("SELECT COUNT(*) FROM tickets WHERE YEAR(created_at) = $year");
-    $count = (int) $stmt->fetchColumn();
-    return sprintf('TKT-%s-%06d', $year, $count + 1);
+function generate_ticket_reference(?PDO $pdo = null): string {
+    $pdo  = $pdo ?? db();
+    $year = (int) date('Y');
+
+    $pdo->prepare('INSERT IGNORE INTO ticket_reference_sequence (year, last_no) VALUES (:year, 0)')
+        ->execute([':year' => $year]);
+    $pdo->prepare('
+        UPDATE ticket_reference_sequence
+        SET last_no = LAST_INSERT_ID(last_no + 1)
+        WHERE year = :year
+    ')->execute([':year' => $year]);
+
+    $next = (int) $pdo->query('SELECT LAST_INSERT_ID()')->fetchColumn();
+    if ($next < 1) {
+        json_error('Could not allocate ticket reference.', 500);
+    }
+
+    return sprintf('TKT-%d-%06d', $year, $next);
 }
 
 // ── Pagination Helper ──────────────────────────────────────
@@ -119,31 +133,47 @@ function paginate(string $countSql, string $dataSql, array $params, int $page, i
 function log_activity(
     ?int   $userId,
     string $action,
-    string $entityType = null,
-    int    $entityId   = null,
-    string $description = null,
+    ?string $entityType = null,
+    ?int   $entityId   = null,
+    ?string $description = null,
     array  $metadata   = []
 ): void {
     try {
-        $stmt = db()->prepare("
-            INSERT INTO activity_logs
-                (user_id, action, entity_type, entity_id, description, metadata, ip_address, user_agent)
-            VALUES
-                (:uid, :action, :etype, :eid, :desc, :meta, :ip, :ua)
-        ");
-        $stmt->execute([
-            ':uid'    => $userId,
-            ':action' => $action,
-            ':etype'  => $entityType,
-            ':eid'    => $entityId,
-            ':desc'   => $description,
-            ':meta'   => !empty($metadata) ? json_encode($metadata) : null,
-            ':ip'     => $_SERVER['REMOTE_ADDR'] ?? null,
-            ':ua'     => $_SERVER['HTTP_USER_AGENT'] ?? null,
-        ]);
+        log_activity_pdo(db(), $userId, $action, $entityType, $entityId, $description, $metadata);
     } catch (Throwable $e) {
         // Logging should never crash the main request
     }
+}
+
+/**
+ * Activity log insert using an explicit PDO connection (e.g. inside a transaction).
+ * Throws on failure so the caller can roll back.
+ */
+function log_activity_pdo(
+    PDO    $pdo,
+    ?int   $userId,
+    string $action,
+    ?string $entityType = null,
+    ?int   $entityId   = null,
+    ?string $description = null,
+    array  $metadata   = []
+): void {
+    $stmt = $pdo->prepare('
+        INSERT INTO activity_logs
+            (user_id, action, entity_type, entity_id, description, metadata, ip_address, user_agent)
+        VALUES
+            (:uid, :action, :etype, :eid, :desc, :meta, :ip, :ua)
+    ');
+    $stmt->execute([
+        ':uid'    => $userId,
+        ':action' => $action,
+        ':etype'  => $entityType,
+        ':eid'    => $entityId,
+        ':desc'   => $description,
+        ':meta'   => !empty($metadata) ? json_encode($metadata, JSON_UNESCAPED_UNICODE) : null,
+        ':ip'     => $_SERVER['REMOTE_ADDR'] ?? null,
+        ':ua'     => $_SERVER['HTTP_USER_AGENT'] ?? null,
+    ]);
 }
 
 // ── Notification Writer ────────────────────────────────────
@@ -206,25 +236,80 @@ define('ALLOWED_MIME_TYPES', [
     'text/plain',
 ]);
 
-function store_uploaded_file(array $file, int $ticketId, int $uploadedBy, ?int $responseId = null): array {
+/** Map detected MIME to a safe stored file extension (never trust client extension). */
+function mime_to_safe_extension(string $mimeType): string {
+    static $map = [
+        'application/pdf' => 'pdf',
+        'image/jpeg'        => 'jpg',
+        'image/png'         => 'png',
+        'image/gif'         => 'gif',
+        'application/msword' => 'doc',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document' => 'docx',
+        'application/vnd.ms-excel' => 'xls',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' => 'xlsx',
+        'text/plain'        => 'txt',
+    ];
+    return $map[$mimeType] ?? 'bin';
+}
+
+/** Dangerous / executable extensions (any segment of the filename). */
+function attachment_deny_extensions(): array {
+    return [
+        'php', 'php3', 'php4', 'php5', 'php7', 'php8', 'phtml', 'phar', 'phps',
+        'exe', 'dll', 'bat', 'cmd', 'com', 'msi', 'sh', 'cgi', 'pl', 'htaccess', 'htpasswd',
+        'jsp', 'asp', 'aspx', 'js', 'html', 'htm', 'svg',
+    ];
+}
+
+/**
+ * Validate an uploaded file for ticket attachments. Returns detected MIME or ends request with json_error.
+ */
+function validate_uploaded_file_security(array $file): string {
+    if (!isset($file['error'], $file['tmp_name'], $file['name'], $file['size'])) {
+        json_error('Invalid upload payload.', 422);
+    }
     if ($file['error'] !== UPLOAD_ERR_OK) {
         json_error('File upload error: ' . $file['error'], 422);
     }
-
     if ($file['size'] > MAX_FILE_SIZE) {
         json_error('File exceeds maximum size of 10 MB.', 422);
+    }
+    if (!is_uploaded_file($file['tmp_name'])) {
+        json_error('Invalid upload source.', 422);
+    }
+
+    $base = basename((string) $file['name']);
+    if ($base === '' || str_contains($base, "\0")) {
+        json_error('Invalid file name.', 422);
+    }
+    if ($base !== $file['name']) {
+        json_error('Path segments in file name are not allowed.', 422);
+    }
+
+    $deny = attachment_deny_extensions();
+    $parts = array_map('strtolower', explode('.', $base));
+    foreach ($parts as $seg) {
+        if ($seg !== '' && in_array($seg, $deny, true)) {
+            json_error('This file type is not allowed for security reasons.', 422);
+        }
     }
 
     $finfo    = finfo_open(FILEINFO_MIME_TYPE);
     $mimeType = finfo_file($finfo, $file['tmp_name']);
     finfo_close($finfo);
 
-    if (!in_array($mimeType, ALLOWED_MIME_TYPES, true)) {
-        json_error('File type not allowed: ' . $mimeType, 422);
+    if ($mimeType === false || !in_array($mimeType, ALLOWED_MIME_TYPES, true)) {
+        json_error('File type not allowed: ' . ($mimeType ?: 'unknown'), 422);
     }
 
-    $ext        = pathinfo($file['name'], PATHINFO_EXTENSION);
-    $storedName = bin2hex(random_bytes(16)) . '.' . $ext;
+    return $mimeType;
+}
+
+function store_uploaded_file(array $file, int $ticketId, int $uploadedBy, ?int $responseId = null, ?PDO $pdoConn = null): array {
+    $mimeType = validate_uploaded_file_security($file);
+
+    $safeExt    = mime_to_safe_extension($mimeType);
+    $storedName = bin2hex(random_bytes(16)) . '.' . $safeExt;
     $destDir    = UPLOAD_DIR . date('Y/m/');
 
     if (!is_dir($destDir)) {
@@ -238,17 +323,18 @@ function store_uploaded_file(array $file, int $ticketId, int $uploadedBy, ?int $
 
     $relativePath = 'uploads/' . date('Y/m/') . $storedName;
 
-    $stmt = db()->prepare("
+    $pdo  = $pdoConn ?? db();
+    $stmt = $pdo->prepare('
         INSERT INTO ticket_files
             (ticket_id, response_id, uploaded_by, original_name, stored_name, file_path, mime_type, file_size)
         VALUES
             (:tid, :rid, :uid, :oname, :sname, :path, :mime, :size)
-    ");
+    ');
     $stmt->execute([
         ':tid'   => $ticketId,
         ':rid'   => $responseId,
         ':uid'   => $uploadedBy,
-        ':oname' => $file['name'],
+        ':oname' => basename((string) $file['name']),
         ':sname' => $storedName,
         ':path'  => $relativePath,
         ':mime'  => $mimeType,
@@ -256,8 +342,8 @@ function store_uploaded_file(array $file, int $ticketId, int $uploadedBy, ?int $
     ]);
 
     return [
-        'id'            => (int) db()->lastInsertId(),
-        'original_name' => $file['name'],
+        'id'            => (int) $pdo->lastInsertId(),
+        'original_name' => basename((string) $file['name']),
         'stored_name'   => $storedName,
         'file_path'     => $relativePath,
         'mime_type'     => $mimeType,

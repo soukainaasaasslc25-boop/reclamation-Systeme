@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ticket details — ReclamPro</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="stylesheet" href="assets/css/style.css" />
+  <link rel="stylesheet" href="assets/css/student-tickets.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="student-sidebar">
+      <div class="brand">Reclam<span>Pro</span></div>
+      <a class="nav-link" href="my-tickets.html">📋 My tickets</a>
+      <a class="nav-link" href="create-ticket.html">➕ New ticket</a>
+      <div style="flex:1"></div>
+      <button type="button" class="nav-link" style="width:100%;border:none;cursor:pointer" id="btnLogout">🚪 Log out</button>
+    </aside>
+
+    <main class="student-main">
+      <div class="student-main-inner animate-in">
+        <div class="toolbar" style="margin-bottom:8px">
+          <a href="my-tickets.html" class="btn btn-outline btn-sm">← Back to list</a>
+          <a class="btn btn-primary btn-sm hidden" id="btnEdit" href="#">Edit ticket</a>
+        </div>
+
+        <h1 class="page-title" id="headTitle">Ticket</h1>
+        <p class="page-sub" id="headSub"></p>
+
+        <div id="alertBox" class="alert alert-error hidden" role="alert"></div>
+
+        <div id="loading" class="text-muted text-sm">Loading…</div>
+
+        <div id="content" class="hidden">
+          <div class="glass card-pad mb-4">
+            <div class="toolbar" style="margin:0 0 16px">
+              <span class="badge badge-request hidden" id="typeRequest">Request</span>
+              <span class="badge badge-complaint hidden" id="typeComplaint">Complaint</span>
+              <span id="statusBadge"></span>
+            </div>
+            <div class="detail-grid">
+              <div class="detail-item">
+                <label>Reference</label>
+                <p id="fRef" style="font-family:ui-monospace,monospace;color:var(--blue-light)"></p>
+              </div>
+              <div class="detail-item">
+                <label>Category</label>
+                <p id="fCat"></p>
+              </div>
+              <div class="detail-item">
+                <label>Subcategory</label>
+                <p id="fSub"></p>
+              </div>
+              <div class="detail-item">
+                <label>Priority</label>
+                <p id="fPri"></p>
+              </div>
+              <div class="detail-item">
+                <label>Submitted</label>
+                <p id="fSubm" class="text-muted"></p>
+              </div>
+              <div class="detail-item">
+                <label>Last updated</label>
+                <p id="fUpd" class="text-muted"></p>
+              </div>
+            </div>
+            <div class="mt-4">
+              <label class="form-label">Title</label>
+              <p id="fSubject" class="fw-600" style="font-size:1.05rem"></p>
+            </div>
+            <div class="mt-3">
+              <label class="form-label">Description</label>
+              <p id="fDesc" class="text-sm" style="white-space:pre-wrap;line-height:1.6;color:var(--text-secondary)"></p>
+            </div>
+            <div id="rejectBox" class="mt-4 hidden alert alert-error">
+              <strong>Rejection reason</strong>
+              <p id="fReject" class="mt-2 text-sm"></p>
+            </div>
+          </div>
+
+          <div class="glass card-pad mb-4">
+            <h2 class="fw-600" style="font-size:1rem;margin-bottom:14px">Status timeline</h2>
+            <div class="timeline" id="timeline"></div>
+          </div>
+
+          <div class="glass card-pad mb-4">
+            <h2 class="fw-600" style="font-size:1rem;margin-bottom:14px">Attachments</h2>
+            <div id="files" class="file-list"></div>
+            <p id="noFiles" class="text-muted text-sm hidden">No files uploaded.</p>
+          </div>
+
+          <div class="glass card-pad">
+            <h2 class="fw-600" style="font-size:1rem;margin-bottom:14px">Responses</h2>
+            <div id="responses"></div>
+            <p id="noResponses" class="text-muted text-sm hidden">No responses yet.</p>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="assets/js/student-tickets.js"></script>
+  <script>
+    const { API, requireStudent, fetchJson, badgeClass, formatDate, fileUrl } = window.StudentTickets;
+
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get('id');
+
+    function escapeHtml(s) {
+      return String(s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function showAlert(msg) {
+      const el = document.getElementById('alertBox');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+    }
+
+    function renderTimeline(rows) {
+      const el = document.getElementById('timeline');
+      el.innerHTML = '';
+      if (!rows || !rows.length) {
+        el.innerHTML = '<p class="text-muted text-sm">No history yet.</p>';
+        return;
+      }
+      rows.forEach((r) => {
+        const div = document.createElement('div');
+        div.className = 'timeline-item';
+        const from = r.from_status ? String(r.from_status).replace(/_/g, ' ') : '—';
+        const to = r.to_status ? String(r.to_status).replace(/_/g, ' ') : '—';
+        div.innerHTML = `
+          <div class="timeline-date">${escapeHtml(formatDate(r.created_at))} · ${escapeHtml(r.changed_by_name || '')} (${escapeHtml(r.changed_by_role || '')})</div>
+          <div class="timeline-body"><strong>${escapeHtml(from)}</strong> → <strong>${escapeHtml(to)}</strong>${r.note ? '<br/><span class="text-muted text-sm">' + escapeHtml(r.note) + '</span>' : ''}</div>
+        `;
+        el.appendChild(div);
+      });
+    }
+
+    function renderFiles(files) {
+      const wrap = document.getElementById('files');
+      const none = document.getElementById('noFiles');
+      wrap.innerHTML = '';
+      if (!files || !files.length) {
+        none.classList.remove('hidden');
+        return;
+      }
+      none.classList.add('hidden');
+      files.forEach((f) => {
+        if (f.response_id) return;
+        const a = document.createElement('a');
+        a.href = fileUrl(f.file_path);
+        a.target = '_blank';
+        a.rel = 'noopener';
+        a.innerHTML = `<span>${escapeHtml(f.original_name)}</span><span class="text-muted text-sm">${Math.round((f.file_size || 0) / 1024)} KB</span>`;
+        wrap.appendChild(a);
+      });
+      if (!wrap.children.length) none.classList.remove('hidden');
+    }
+
+    function renderResponses(rows) {
+      const el = document.getElementById('responses');
+      const none = document.getElementById('noResponses');
+      el.innerHTML = '';
+      if (!rows || !rows.length) {
+        none.classList.remove('hidden');
+        return;
+      }
+      none.classList.add('hidden');
+      rows.forEach((r) => {
+        const div = document.createElement('div');
+        div.className = 'response-bubble';
+        div.innerHTML = `
+          <div class="who">${escapeHtml(r.sender_name)} <span class="text-muted">(${escapeHtml(r.sender_role)})</span></div>
+          <div class="when">${escapeHtml(formatDate(r.created_at))}</div>
+          <div class="msg">${escapeHtml(r.message)}</div>
+        `;
+        el.appendChild(div);
+      });
+    }
+
+    document.getElementById('btnLogout').addEventListener('click', async () => {
+      try {
+        await fetch(`${API}/auth/logout.php`, { method: 'POST', credentials: 'include' });
+      } catch (_) { /* ignore */ }
+      window.location.href = 'index.html';
+    });
+
+    (async () => {
+      const u = await requireStudent();
+      if (!u) return;
+      if (!id) {
+        showAlert('Missing ticket id.');
+        return;
+      }
+
+      try {
+        const data = await fetchJson(`${API}/tickets/get_ticket_details.php?id=${encodeURIComponent(id)}`, { method: 'GET' });
+        const t = data.data;
+        document.getElementById('loading').classList.add('hidden');
+        document.getElementById('content').classList.remove('hidden');
+
+        document.getElementById('headTitle').textContent = t.subject || 'Ticket';
+        document.getElementById('headSub').textContent = t.reference || '';
+
+        document.getElementById('typeRequest').classList.toggle('hidden', t.type !== 'request');
+        document.getElementById('typeComplaint').classList.toggle('hidden', t.type !== 'complaint');
+
+        const sb = document.getElementById('statusBadge');
+        sb.innerHTML = `<span class="${badgeClass(t.status)}">${escapeHtml(String(t.status).replace(/_/g, ' '))}</span>`;
+
+        document.getElementById('fRef').textContent = t.reference || '';
+        document.getElementById('fCat').textContent = t.category_name || '—';
+        document.getElementById('fSub').textContent = t.subcategory_name || '—';
+        document.getElementById('fPri').textContent = t.priority || '—';
+        document.getElementById('fSubm').textContent = formatDate(t.submitted_at || t.created_at);
+        document.getElementById('fUpd').textContent = formatDate(t.updated_at);
+        document.getElementById('fSubject').textContent = t.subject || '';
+        document.getElementById('fDesc').textContent = t.description || '';
+
+        if (t.status === 'rejected' && t.rejection_reason) {
+          document.getElementById('rejectBox').classList.remove('hidden');
+          document.getElementById('fReject').textContent = t.rejection_reason;
+        }
+
+        if (['draft', 'new'].includes(t.status)) {
+          const ed = document.getElementById('btnEdit');
+          ed.classList.remove('hidden');
+          ed.href = 'create-ticket.html?id=' + encodeURIComponent(t.id);
+        }
+
+        renderTimeline(t.status_history || []);
+        renderFiles(t.files || []);
+        renderResponses(t.responses || []);
+      } catch (e) {
+        document.getElementById('loading').classList.add('hidden');
+        showAlert(e.message || 'Could not load ticket.');
+      }
+    })();
+  </script>
+</body>
+</html>

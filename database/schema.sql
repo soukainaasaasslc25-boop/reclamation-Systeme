@@ -80,12 +80,46 @@ CREATE TABLE `users` (
 ) ENGINE=InnoDB COMMENT='All platform users (admins and students)';
 
 -- Seed default admin (password: Admin@1234 — CHANGE IN PRODUCTION)
+-- Hash is bcrypt for Admin@1234 (cost 12). Older seeds used a $2y$12$ string that
+-- did not verify with any known password; use this value for fresh installs.
 INSERT INTO `users` (`role_id`, `first_name`, `last_name`, `email`, `password_hash`, `is_active`)
 VALUES (
   1, 'Super', 'Admin', 'admin@university.ma',
-  '$2y$12$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi',
+  '$2y$12$RxsM70JCad.7DGWLji2qI.5hholzLLQyGUgvpYUXcvhUQNa.dPLl.',
   1
 );
+
+
+-- ============================================================
+-- 2b. STUDENT PROFILES
+--     Canonical academic status for ticket submission rules.
+-- ============================================================
+CREATE TABLE `student_profiles` (
+  `user_id`         BIGINT UNSIGNED   NOT NULL,
+  `student_id`      VARCHAR(50)       NULL UNIQUE  COMMENT 'University student ID number',
+  `cef`             VARCHAR(20)       NULL,
+  `cin`             VARCHAR(20)       NULL,
+  `phone`           VARCHAR(30)       NULL,
+  `address`         VARCHAR(255)      NULL,
+  `filiere`         ENUM('Web Development','Mobile Development') NULL,
+  `group_name`      VARCHAR(50)       NULL,
+  `student_status`  ENUM('active','inactive') NOT NULL DEFAULT 'inactive',
+  `created_at`      TIMESTAMP         NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`      TIMESTAMP         NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`user_id`),
+  CONSTRAINT `fk_student_profiles_user`
+    FOREIGN KEY (`user_id`) REFERENCES `users` (`id`)
+    ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB COMMENT='Student profile; student_status gates ticket submission';
+
+-- ============================================================
+-- 2c. TICKET REFERENCE SEQUENCE (atomic TKT-YYYY-######)
+-- ============================================================
+CREATE TABLE `ticket_reference_sequence` (
+  `year`    SMALLINT UNSIGNED NOT NULL,
+  `last_no` INT UNSIGNED      NOT NULL DEFAULT 0,
+  PRIMARY KEY (`year`)
+) ENGINE=InnoDB COMMENT='Per-year monotonic counter for ticket references';
 
 
 -- ============================================================

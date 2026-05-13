@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Create ticket — ReclamPro</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="stylesheet" href="assets/css/style.css" />
+  <link rel="stylesheet" href="assets/css/student-tickets.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="student-sidebar">
+      <div class="brand">Reclam<span>Pro</span></div>
+      <a class="nav-link" href="my-tickets.html">📋 My tickets</a>
+      <a class="nav-link active" href="create-ticket.html">➕ New ticket</a>
+      <div style="flex:1"></div>
+      <button type="button" class="nav-link" style="width:100%;border:none;cursor:pointer" id="btnLogout">🚪 Log out</button>
+    </aside>
+
+    <main class="student-main">
+      <div class="student-main-inner animate-in">
+        <h1 class="page-title" id="pageTitle">New ticket</h1>
+        <p class="page-sub" id="pageSub">Submit a request or a complaint. You can save a draft and finish later.</p>
+
+        <div id="alertBox" class="alert hidden" role="alert"></div>
+
+        <div class="glass card-pad">
+          <div class="type-toggle" role="tablist" aria-label="Ticket type" id="typeToggle">
+            <button type="button" class="active" data-type="request" id="btnRequest">Request</button>
+            <button type="button" data-type="complaint" id="btnComplaint">Complaint</button>
+          </div>
+
+          <form id="ticketForm" class="mt-4" enctype="multipart/form-data" novalidate>
+            <input type="hidden" name="edit_id" id="editId" value="" />
+
+            <div class="form-group mt-3">
+              <label class="form-label" for="category_id">Category</label>
+              <select class="form-control" id="category_id" name="category_id"></select>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="subcategory_id">Subcategory</label>
+              <select class="form-control" id="subcategory_id" name="subcategory_id" disabled>
+                <option value="">— Optional —</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="subject">Title</label>
+              <input class="form-control" id="subject" name="subject" maxlength="255" placeholder="Short summary (required to submit)" />
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="description">Description</label>
+              <textarea class="form-control" id="description" name="description" rows="6" placeholder="Details (required to submit)"></textarea>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="priority">Priority</label>
+              <select class="form-control" id="priority" name="priority">
+                <option value="low">Low</option>
+                <option value="normal" selected>Normal</option>
+                <option value="high">High</option>
+                <option value="urgent">Urgent</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="files">Attachments</label>
+              <input class="form-control" type="file" id="files" name="files[]" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.gif,.txt" />
+              <span class="text-muted text-sm mt-1" style="display:block">PDF, images, Office, text — max 10 MB each.</span>
+            </div>
+
+            <div class="toolbar" style="margin-top:24px;margin-bottom:0">
+              <button type="button" class="btn btn-outline" id="btnDraft">Save draft</button>
+              <button type="button" class="btn btn-primary" id="btnSubmit">Submit ticket</button>
+              <a class="btn btn-outline btn-sm" href="my-tickets.html" style="margin-left:auto">Cancel</a>
+            </div>
+          </form>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="assets/js/student-tickets.js"></script>
+  <script>
+    const { API, requireStudent, fetchJson, fetchCategories } = window.StudentTickets;
+
+    let currentType = 'request';
+    let categories = [];
+    const params = new URLSearchParams(window.location.search);
+    const editId = params.get('id') ? parseInt(params.get('id'), 10) : null;
+
+    function showAlert(msg, kind) {
+      const el = document.getElementById('alertBox');
+      el.textContent = msg;
+      el.className = 'alert ' + (kind === 'success' ? 'alert-success' : 'alert-error');
+      el.classList.remove('hidden');
+    }
+    function hideAlert() {
+      document.getElementById('alertBox').classList.add('hidden');
+    }
+
+    function setType(type) {
+      currentType = type;
+      document.querySelectorAll('#typeToggle button').forEach((b) => {
+        b.classList.toggle('active', b.dataset.type === type);
+      });
+    }
+
+    function fillCategories() {
+      const sel = document.getElementById('category_id');
+      const sub = document.getElementById('subcategory_id');
+      sel.innerHTML = '<option value="">Select a category</option>';
+      sub.innerHTML = '<option value="">— Optional —</option>';
+      sub.disabled = true;
+      categories.forEach((c) => {
+        const o = document.createElement('option');
+        o.value = c.id;
+        o.textContent = c.name;
+        o.dataset.subs = JSON.stringify(c.subcategories || []);
+        sel.appendChild(o);
+      });
+    }
+
+    function onCategoryChange() {
+      const sel = document.getElementById('category_id');
+      const sub = document.getElementById('subcategory_id');
+      const opt = sel.options[sel.selectedIndex];
+      sub.innerHTML = '<option value="">— Optional —</option>';
+      if (!opt || !opt.value) {
+        sub.disabled = true;
+        return;
+      }
+      let subs = [];
+      try { subs = JSON.parse(opt.dataset.subs || '[]'); } catch (_) { subs = []; }
+      subs.forEach((s) => {
+        const o = document.createElement('option');
+        o.value = s.id;
+        o.textContent = s.name;
+        sub.appendChild(o);
+      });
+      sub.disabled = subs.length === 0;
+    }
+
+    async function reloadCategories() {
+      categories = await fetchCategories(currentType);
+      fillCategories();
+      onCategoryChange();
+    }
+
+    function buildFormData(isDraft) {
+      const fd = new FormData();
+      const cat = document.getElementById('category_id').value;
+      const sub = document.getElementById('subcategory_id').value;
+      const subject = document.getElementById('subject').value.trim();
+      const description = document.getElementById('description').value.trim();
+      const priority = document.getElementById('priority').value;
+
+      if (editId) {
+        fd.append('id', String(editId));
+        if (cat) fd.append('category_id', cat);
+        fd.append('subcategory_id', sub || '');
+        if (subject) fd.append('subject', subject);
+        if (description) fd.append('description', description);
+        if (priority) fd.append('priority', priority);
+        fd.append('is_draft', isDraft ? '1' : '0');
+      } else {
+        fd.append('type', currentType);
+        fd.append('category_id', cat);
+        if (sub) fd.append('subcategory_id', sub);
+        fd.append('subject', subject);
+        fd.append('description', description);
+        fd.append('priority', priority);
+        fd.append('is_draft', isDraft ? '1' : '0');
+      }
+
+      const filesInput = document.getElementById('files');
+      if (filesInput.files && filesInput.files.length) {
+        for (let i = 0; i < filesInput.files.length; i++) {
+          fd.append('files[]', filesInput.files[i]);
+        }
+      }
+      return fd;
+    }
+
+    async function postTicket(url, fd, btn) {
+      hideAlert();
+      btn.disabled = true;
+      try {
+        const res = await fetch(url, { method: 'POST', body: fd, credentials: 'include' });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.success === false) throw new Error(data.message || 'Request failed');
+        showAlert(data.message || 'Saved.', 'success');
+        const id = data.data && data.data.id;
+        const ref = data.data && data.data.reference;
+        setTimeout(() => {
+          if (id) window.location.href = 'ticket-details.html?id=' + encodeURIComponent(id);
+          else window.location.href = 'my-tickets.html';
+        }, ref ? 700 : 400);
+      } catch (e) {
+        showAlert(e.message || 'Something went wrong.', 'error');
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    document.getElementById('typeToggle').addEventListener('click', async (e) => {
+      const btn = e.target.closest('button[data-type]');
+      if (!btn || editId) return;
+      setType(btn.dataset.type);
+      await reloadCategories();
+    });
+
+    document.getElementById('category_id').addEventListener('change', onCategoryChange);
+
+    document.getElementById('btnDraft').addEventListener('click', async () => {
+      const b = document.getElementById('btnDraft');
+      const cat = document.getElementById('category_id').value;
+      if (!cat) {
+        showAlert('Please select a category to save a draft.', 'error');
+        return;
+      }
+      const url = editId ? `${API}/tickets/update_ticket.php` : `${API}/tickets/create_ticket.php`;
+      const fd = buildFormData(true);
+      await postTicket(url, fd, b);
+    });
+
+    document.getElementById('btnSubmit').addEventListener('click', async () => {
+      const b = document.getElementById('btnSubmit');
+      const subject = document.getElementById('subject').value.trim();
+      const description = document.getElementById('description').value.trim();
+      if (!subject || !description) {
+        showAlert('Please enter a title and description before submitting.', 'error');
+        return;
+      }
+      const cat = document.getElementById('category_id').value;
+      if (!cat) {
+        showAlert('Please select a category.', 'error');
+        return;
+      }
+      const url = editId ? `${API}/tickets/update_ticket.php` : `${API}/tickets/create_ticket.php`;
+      const fd = buildFormData(false);
+      await postTicket(url, fd, b);
+    });
+
+    document.getElementById('btnLogout').addEventListener('click', async () => {
+      try {
+        await fetch(`${API}/auth/logout.php`, { method: 'POST', credentials: 'include' });
+      } catch (_) { /* ignore */ }
+      window.location.href = 'index.html';
+    });
+
+    (async () => {
+      const u = await requireStudent();
+      if (!u) return;
+
+      if (editId) {
+        document.getElementById('pageTitle').textContent = 'Edit ticket';
+        document.getElementById('pageSub').textContent = 'You can edit while status is Draft or New.';
+        document.getElementById('typeToggle').style.opacity = '0.6';
+        document.getElementById('typeToggle').querySelectorAll('button').forEach((x) => { x.disabled = true; });
+
+        try {
+          const data = await fetchJson(`${API}/tickets/get_ticket_details.php?id=${editId}`, { method: 'GET' });
+          const t = data.data;
+          if (!['draft', 'new'].includes(t.status)) {
+            showAlert('This ticket can no longer be edited.', 'error');
+            setTimeout(() => { window.location.href = 'ticket-details.html?id=' + editId; }, 1200);
+            return;
+          }
+          currentType = t.type;
+          setType(currentType);
+          await reloadCategories();
+          document.getElementById('category_id').value = String(t.category_id);
+          onCategoryChange();
+          if (t.subcategory_id) document.getElementById('subcategory_id').value = String(t.subcategory_id);
+          document.getElementById('subject').value = t.subject || '';
+          document.getElementById('description').value = t.description || '';
+          document.getElementById('priority').value = t.priority || 'normal';
+        } catch (e) {
+          showAlert(e.message || 'Could not load ticket.', 'error');
+        }
+      } else {
+        await reloadCategories();
+      }
+    })();
+  </script>
+</body>
+</html>
