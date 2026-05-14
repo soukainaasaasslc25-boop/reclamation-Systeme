@@ -49,23 +49,51 @@ function require_auth(?string $role = null): array {
 }
 
 function get_authenticated_user(): ?array {
-    if (empty($_SESSION['user_id'])) return null;
+    if (empty($_SESSION['user_id'])) {
+        return null;
+    }
 
     $stmt = db()->prepare("
-        SELECT u.id, u.first_name, u.last_name, u.email, u.avatar_path,
-               u.student_id, u.department, u.program, u.academic_year,
-               u.phone, u.is_active, r.name AS role, r.label AS role_label
-        FROM   users u
-        JOIN   roles r ON r.id = u.role_id
-        WHERE  u.id = :id
-        LIMIT  1
+        SELECT
+            u.id,
+            u.first_name,
+            u.last_name,
+            u.email,
+            u.avatar_path,
+            u.is_active,
+
+            r.name  AS role,
+            r.label AS role_label,
+
+            sp.student_id,
+            sp.cef,
+            sp.cin,
+            sp.phone,
+            sp.address,
+            sp.filiere,
+            sp.group_name,
+            sp.student_status
+
+        FROM users u
+
+        JOIN roles r
+            ON r.id = u.role_id
+
+        LEFT JOIN student_profiles sp
+            ON sp.user_id = u.id
+
+        WHERE u.id = :id
+        LIMIT 1
     ");
-    $stmt->execute([':id' => $_SESSION['user_id']]);
+
+    $stmt->execute([
+        ':id' => $_SESSION['user_id']
+    ]);
+
     $user = $stmt->fetch();
 
     return $user ?: null;
 }
-
 // Auto-start session for all auth-aware requests
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
